@@ -1,0 +1,1009 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Terminal interactif – Paul Carnet</title>
+<meta name="description" content="Faux webshell rétro plein écran de Paul Carnet : choisissez une question préparée avec les flèches et Entrée.">
+<!--
+  Faux webshell TUI plein écran, 100 % côté navigateur (lecture seule, aucune exécution serveur).
+  Système de design : opendesigner/build/css/tokens.css
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="opendesigner/build/css/tokens.css">
+<style>
+*, *::before, *::after { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--ds-color-accent-dark-1);
+  color: var(--ds-color-neutral-dark-12);
+  font-family: var(--ds-font-family-text);
+  font-size: var(--ds-font-size-16);
+  font-weight: var(--ds-font-weight-body);
+  line-height: var(--ds-text-body-md-line-height);
+  -webkit-font-smoothing: antialiased;
+  font-synthesis: none;
+}
+:where(body) a { color: inherit; }
+strong, b { font-weight: var(--ds-font-weight-heading); }
+.caps { letter-spacing: var(--ds-font-tracking-caps-label); }
+:focus-visible {
+  outline: var(--ds-focus-ring-width) solid var(--crt-ink, var(--ds-color-success-dark-11));
+  outline-offset: var(--ds-focus-ring-offset);
+  border-radius: var(--ds-radius-control-sm);
+}
+
+/* Fullscreen Retro CRT Workstation (100dvh on desktop, natural flow on small mobile) */
+.tty-app {
+  --crt-ink: var(--ds-color-success-dark-11);
+  --crt-ink-soft: var(--ds-color-success-dark-12);
+  --crt-border: var(--ds-color-success-dark-6);
+  --crt-tint: var(--ds-color-success-dark-3);
+  --crt-tint-strong: var(--ds-color-success-dark-4);
+  --crt-accent: var(--ds-color-warning-dark-11);
+  position: relative;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100dvh;
+  min-height: 100svh;
+  width: 100%;
+  background: var(--ds-color-accent-dark-1);
+  color: var(--ds-color-neutral-dark-12);
+  overflow: hidden;
+}
+.tty-app[data-phosphor="amber"] {
+  --crt-ink: var(--ds-color-warning-dark-11);
+  --crt-ink-soft: var(--ds-color-warning-dark-12);
+  --crt-border: var(--ds-color-warning-dark-6);
+  --crt-tint: var(--ds-color-warning-dark-3);
+  --crt-tint-strong: var(--ds-color-warning-dark-4);
+  --crt-accent: var(--ds-color-info-dark-11);
+}
+.tty-app[data-phosphor="cyber"] {
+  --crt-ink: var(--ds-color-info-dark-11);
+  --crt-ink-soft: var(--ds-color-info-dark-12);
+  --crt-border: var(--ds-color-info-dark-6);
+  --crt-tint: var(--ds-color-info-dark-3);
+  --crt-tint-strong: var(--ds-color-info-dark-4);
+  --crt-accent: var(--ds-color-success-dark-11);
+}
+
+/* Subtle CRT scanlines across the whole screen (uses off-black token, never pure #000) */
+.tty-app::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent var(--ds-space-2),
+    color-mix(in srgb, var(--ds-color-neutral-dark-1) 18%, transparent) var(--ds-space-2),
+    color-mix(in srgb, var(--ds-color-neutral-dark-1) 18%, transparent) var(--ds-space-4)
+  );
+  z-index: 30;
+}
+
+/* Top Hardware Bezel Bar */
+.tty-topbar {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-8) var(--ds-space-16);
+  padding: var(--ds-space-8) var(--ds-space-20);
+  background: var(--ds-color-accent-dark-2);
+  border-bottom: var(--ds-border-width-1) solid var(--crt-border);
+}
+.tty-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-12);
+  min-width: 0;
+}
+.tty-leds {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-6);
+}
+.led-dot {
+  width: var(--ds-space-12);
+  height: var(--ds-space-12);
+  border-radius: var(--ds-radius-full);
+  flex-shrink: 0;
+}
+.led-red { background: var(--ds-color-danger-dark-9); }
+.led-amber { background: var(--ds-color-warning-dark-9); }
+.led-green { background: var(--ds-color-success-dark-11); }
+.tty-session {
+  font-family: var(--ds-font-family-mono);
+  font-size: var(--ds-font-size-13);
+  font-weight: var(--ds-font-weight-heading);
+  color: var(--crt-ink);
+  overflow-wrap: break-word;
+}
+.tty-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-6);
+}
+.tty-btn,
+.tty-link-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ds-space-6);
+  min-height: var(--ds-size-target-touch);
+  padding: var(--ds-space-6) var(--ds-space-12);
+  border-radius: var(--ds-radius-control);
+  border: var(--ds-border-width-1) solid var(--ds-color-accent-dark-6);
+  background: var(--ds-color-accent-dark-3);
+  color: var(--ds-color-neutral-dark-12);
+  font-family: var(--ds-font-family-mono);
+  font-size: var(--ds-font-size-13);
+  font-weight: var(--ds-font-weight-heading);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--ds-motion-duration-short) var(--ds-motion-easing-hover),
+              border-color var(--ds-motion-duration-short) var(--ds-motion-easing-hover),
+              transform var(--ds-motion-duration-micro) var(--ds-motion-easing-enter);
+}
+.tty-btn[aria-pressed="true"] {
+  background: var(--crt-tint);
+  border-color: var(--crt-ink);
+  color: var(--crt-ink);
+}
+.tty-btn:active,
+.tty-link-btn:active { transform: scale(var(--ds-motion-scale-press)); }
+
+/* Main Fullscreen Terminal Interior */
+.tty-stage {
+  position: relative;
+  z-index: 10;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  min-height: 0;
+  width: min(var(--ds-layout-container-max), 100%);
+  margin-inline: auto;
+  padding-inline: var(--ds-space-24);
+  overflow: hidden;
+}
+
+/* Scrollable Output Transcript */
+.term-log {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--ds-space-20) var(--ds-space-4) var(--ds-space-16);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-16);
+}
+.boot-box {
+  padding: var(--ds-space-16) var(--ds-space-20);
+  border-radius: var(--ds-radius-control);
+  background: var(--crt-tint);
+  border: var(--ds-border-width-1) solid var(--crt-border);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-12);
+}
+.boot-head { min-width: 0; }
+.boot-kicker {
+  display: block;
+  font-family: var(--ds-font-family-mono);
+  font-size: var(--ds-font-size-13);
+  font-weight: var(--ds-font-weight-heading);
+  letter-spacing: var(--ds-font-tracking-caps-label);
+  color: var(--crt-accent);
+  margin-bottom: var(--ds-space-4);
+}
+.boot-head h1 {
+  margin: 0;
+  font-family: var(--ds-font-family-mono);
+  font-size: var(--ds-font-size-25);
+  font-weight: var(--ds-font-weight-heading);
+  line-height: 1.25;
+  color: var(--crt-ink);
+  text-wrap: balance;
+}
+.boot-sub {
+  margin: var(--ds-space-4) 0 0;
+  font-size: var(--ds-font-size-13);
+  color: var(--ds-color-neutral-dark-12);
+  max-width: var(--ds-layout-measure-prose);
+}
+.lock-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-6);
+  padding: var(--ds-space-6) var(--ds-space-12);
+  border-radius: var(--ds-radius-full);
+  background: var(--ds-color-accent-dark-1);
+  border: var(--ds-border-width-1) solid var(--crt-border);
+  font-family: var(--ds-font-family-mono);
+  font-size: var(--ds-font-size-13);
+  font-weight: var(--ds-font-weight-heading);
+  color: var(--crt-ink);
+  white-space: nowrap;
+}
+
+/* Executed command entries */
+.entry {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-8);
+  padding-top: var(--ds-space-12);
+  border-top: var(--ds-border-width-1) solid var(--ds-color-accent-dark-4);
+  animation: entryIn var(--ds-motion-duration-medium) var(--ds-motion-easing-enter) both;
+}
+@keyframes entryIn {
+  from { opacity: 0; transform: translateY(var(--ds-space-6)); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.cmd-echo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--ds-space-8);
+  font-family: var(--ds-font-family-mono);
+  font-size: var(--ds-font-size-13);
+  font-weight: var(--ds-font-weight-heading);
+}
+.prompt-user { color: var(--crt-ink); }
+.prompt-path { color: var(--crt-accent); }
+.prompt-cmd { color: var(--ds-color-neutral-dark-12); overflow-wrap: break-word; }
+.cmd-out {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-6);
+  padding-left: var(--ds-space-16);
+  border-left: var(--ds-border-width-2) solid var(--crt-border);
+  font-size: var(--ds-font-size-16);
+  line-height: var(--ds-text-body-md-line-height);
+  color: var(--ds-color-neutral-dark-12);
+  max-width: var(--ds-layout-measure-prose);
+}
+.out-line { margin: 0; overflow-wrap: break-word; }
+.out-mono { font-family: var(--ds-font-family-mono); font-size: var(--ds-font-size-13); }
+.out-ok { color: var(--crt-ink); font-weight: var(--ds-font-weight-heading); }
+.out-accent { color: var(--crt-accent); font-weight: var(--ds-font-weight-heading); }
+.out-warn { color: var(--ds-color-danger-dark-11); font-weight: var(--ds-font-weight-heading); }
+.out-muted { color: var(--ds-color-neutral-dark-11); }
+.out-link {
+  color: var(--crt-ink);
+  font-weight: var(--ds-font-weight-heading);
+  text-decoration: underline;
+  text-underline-offset: var(--ds-space-4);
+}
+.out-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--ds-space-6) var(--ds-space-20);
+  padding: var(--ds-space-12) var(--ds-space-16);
+  border-radius: var(--ds-radius-control-sm);
+  background: var(--ds-color-accent-dark-2);
+  border: var(--ds-border-width-1) solid var(--ds-color-accent-dark-5);
+  font-size: var(--ds-font-size-13);
+}
+.out-price {
+  font-family: var(--ds-font-family-mono);
+  color: var(--crt-accent);
+  font-weight: var(--ds-font-weight-heading);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* In-Terminal Interactive TUI Command Selector */
+.tui-menu {
+  border-radius: var(--ds-radius-control);
+  background: var(--ds-color-accent-dark-2);
+  border: var(--ds-border-width-1) solid var(--crt-border);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  margin-bottom: var(--ds-space-12);
+}
+.tui-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-8);
+  padding: var(--ds-space-8) var(--ds-space-16);
+  background: var(--ds-color-accent-dark-3);
+  border-bottom: var(--ds-border-width-1) solid var(--ds-color-accent-dark-5);
+  font-family: var(--ds-font-family-mono);
+  font-size: var(--ds-font-size-13);
+}
+.tui-head-title {
+  color: var(--crt-ink);
+  font-weight: var(--ds-font-weight-heading);
+}
+.tui-head-keys {
+  color: var(--ds-color-neutral-dark-11);
+  font-variant-numeric: tabular-nums;
+}
+.tui-list {
+  list-style: none;
+  margin: 0;
+  padding: var(--ds-space-6);
+  max-height: 252px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-4);
+}
+.tui-list li { flex-shrink: 0; }
+.tui-item {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--ds-space-12);
+  width: 100%;
+  min-height: var(--ds-size-target-touch);
+  padding: var(--ds-space-8) var(--ds-space-12);
+  border-radius: var(--ds-radius-control-sm);
+  border: var(--ds-border-width-1) solid transparent;
+  background: transparent;
+  color: var(--ds-color-neutral-dark-12);
+  text-align: left;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color var(--ds-motion-duration-micro) var(--ds-motion-easing-hover),
+              border-color var(--ds-motion-duration-micro) var(--ds-motion-easing-hover);
+}
+.tui-item[aria-current="true"] {
+  background: var(--crt-tint);
+  border-color: var(--crt-ink);
+}
+.tui-arrow {
+  font-family: var(--ds-font-family-mono);
+  font-weight: var(--ds-font-weight-heading);
+  color: var(--crt-ink);
+  width: var(--ds-space-16);
+  text-align: center;
+  opacity: 0;
+}
+.tui-item[aria-current="true"] .tui-arrow { opacity: 1; }
+.tui-num {
+  font-family: var(--ds-font-family-mono);
+  font-size: var(--ds-font-size-13);
+  color: var(--ds-color-neutral-dark-11);
+  font-variant-numeric: tabular-nums;
+}
+.tui-item[aria-current="true"] .tui-num { color: var(--crt-accent); }
+.tui-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--ds-space-4) var(--ds-space-16);
+  min-width: 0;
+}
+.tui-cmd {
+  font-family: var(--ds-font-family-mono);
+  font-size: var(--ds-font-size-13);
+  font-weight: var(--ds-font-weight-heading);
+  color: var(--crt-ink-soft);
+  overflow-wrap: break-word;
+}
+.tui-item[aria-current="true"] .tui-cmd { color: var(--crt-ink); }
+.tui-q {
+  font-size: var(--ds-font-size-16);
+  line-height: var(--ds-text-body-md-line-height);
+  color: var(--ds-color-neutral-dark-11);
+}
+.tui-item[aria-current="true"] .tui-q { color: var(--ds-color-neutral-dark-12); }
+.tui-enter {
+  font-family: var(--ds-font-family-mono);
+  font-size: var(--ds-font-size-13);
+  font-weight: var(--ds-font-weight-heading);
+  padding: var(--ds-space-2) var(--ds-space-8);
+  border-radius: var(--ds-radius-detail);
+  background: var(--ds-color-accent-dark-1);
+  border: var(--ds-border-width-1) solid var(--crt-border);
+  color: var(--crt-ink);
+  white-space: nowrap;
+  opacity: 0;
+}
+.tui-item[aria-current="true"] .tui-enter { opacity: 1; }
+
+/* Read-only Live Prompt Bar */
+.tty-prompt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-8);
+  padding: var(--ds-space-12) var(--ds-space-16);
+  margin-bottom: var(--ds-space-12);
+  border-radius: var(--ds-radius-control);
+  background: var(--ds-color-accent-dark-2);
+  border: var(--ds-border-width-1) solid var(--ds-color-accent-dark-5);
+  font-family: var(--ds-font-family-mono);
+  font-size: var(--ds-font-size-13);
+}
+.prompt-live {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ds-space-6);
+  min-width: 0;
+}
+.cursor-block {
+  display: inline-block;
+  width: var(--ds-space-8);
+  height: var(--ds-space-16);
+  background: var(--crt-ink);
+  vertical-align: text-bottom;
+  animation: cursorBlink var(--ds-motion-duration-extra) steps(1) 6;
+}
+@keyframes cursorBlink {
+  0%, 50% { opacity: 1; }
+  51%, 100% { opacity: 0; }
+}
+.prompt-hint {
+  color: var(--ds-color-neutral-dark-11);
+}
+
+/* Bottom tmux-style Status Bar */
+.tty-footer {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-8) var(--ds-space-20);
+  padding: var(--ds-space-4) var(--ds-space-20);
+  background: var(--ds-color-accent-dark-2);
+  border-top: var(--ds-border-width-1) solid var(--crt-border);
+  font-family: var(--ds-font-family-mono);
+  font-size: var(--ds-font-size-13);
+  color: var(--ds-color-neutral-dark-11);
+}
+.tty-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-8) var(--ds-space-16);
+}
+.tty-stats strong { color: var(--crt-ink); font-variant-numeric: tabular-nums; }
+.tty-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-4) var(--ds-space-16);
+}
+.tty-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--ds-size-target-touch);
+  color: var(--ds-color-neutral-dark-11);
+  text-decoration: underline;
+  text-underline-offset: var(--ds-space-4);
+  transition: color var(--ds-motion-duration-short) var(--ds-motion-easing-hover);
+}
+
+/* Hover gated for fine pointers only */
+@media (hover: hover) and (pointer: fine) {
+  .tty-btn:hover,
+  .tty-link-btn:hover {
+    background: var(--ds-color-accent-dark-4);
+    border-color: var(--ds-color-accent-dark-8);
+  }
+  .tui-item:hover:not([aria-current="true"]) {
+    background: var(--ds-color-accent-dark-3);
+    border-color: var(--ds-color-accent-dark-6);
+  }
+  .tty-nav a:hover { color: var(--crt-ink); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cursor-block { animation: none; opacity: 1; }
+  .entry { animation: none; opacity: 1; transform: none; }
+  .tty-btn, .tty-link-btn, .tui-item, .tty-nav a { transition: none; }
+}
+
+@media (max-width: 820px) {
+  .tty-app {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+  .tty-topbar { padding: var(--ds-space-8) var(--ds-space-16); }
+  .tty-stage {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ds-space-16);
+    padding: var(--ds-space-16);
+    overflow: visible;
+  }
+  .boot-head h1 { font-size: var(--ds-font-size-20); }
+  .term-log {
+    max-height: none;
+    overflow-y: visible;
+    padding: 0;
+  }
+  .tui-menu { margin-bottom: 0; }
+  .tui-list { max-height: 320px; }
+  .tui-item {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--ds-space-8);
+    align-items: start;
+  }
+  .tui-num, .tui-enter { display: none; }
+  .tty-prompt { margin-bottom: 0; }
+  .tty-footer { padding: var(--ds-space-8) var(--ds-space-16); }
+}
+
+</style>
+</head>
+<body>
+<div class="tty-app" id="tty-app" data-phosphor="green">
+  <header class="tty-topbar">
+    <div class="tty-left">
+      <div class="tty-leds" aria-hidden="true">
+        <span class="led-dot led-red"></span>
+        <span class="led-dot led-amber"></span>
+        <span class="led-dot led-green"></span>
+      </div>
+      <a class="tty-link-btn" href="index.html"><svg class="ico-sm" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 10H4M9 5l-5 5 5 5"/></svg>Accueil</a>
+      <span class="tty-session">paul@esna-cyber:~/atelier</span>
+    </div>
+    <div class="tty-controls" role="group" aria-label="Couleur du phosphore et actions du terminal">
+      <button type="button" class="tty-btn" data-set-phosphor="green" aria-pressed="true">Vert</button>
+      <button type="button" class="tty-btn" data-set-phosphor="amber" aria-pressed="false">Ambre</button>
+      <button type="button" class="tty-btn" data-set-phosphor="cyber" aria-pressed="false">Cyber</button>
+      <button type="button" class="tty-btn" id="clear-term" aria-label="Effacer le terminal"><svg class="ico-sm" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h14M8 6V4h4v2M6 6v10a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V6"/></svg>Effacer</button>
+    </div>
+  </header>
+
+  <main class="tty-stage">
+    <div class="term-log" id="term-log" role="log" aria-live="polite" aria-relevant="additions" aria-label="Sortie du terminal">
+      <div class="boot-box">
+        <div class="boot-head">
+          <span class="boot-kicker">ESNA-TERM // WEBSHELL RÉTRO</span>
+          <h1>Paul Carnet — Cybersécurité &amp; aide info</h1>
+          <p class="boot-sub">Sélectionnez une question dans la liste ci-dessous avec <strong>↑ / ↓</strong> puis appuyez sur <strong>Entrée</strong> (ou cliquez directement).</p>
+        </div>
+        <span class="lock-badge"><svg class="ico-sm" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="9" width="12" height="8" rx="2"/><path d="M7 9V6a3 3 0 0 1 6 0v3"/></svg>Lecture seule</span>
+      </div>
+
+      <div class="entry">
+        <div class="cmd-echo">
+          <span class="prompt-user">paul@esna-cyber</span><span class="prompt-path">:~/atelier$</span><span class="prompt-cmd">status --atelier</span>
+        </div>
+        <div class="cmd-out">
+          <p class="out-line out-ok out-mono">[PRÊT] Normandie (domicile) · France entière (distance)</p>
+          <p class="out-line out-muted">Session simulée en lecture seule : aucune saisie libre, 10 commandes préparées prêtes à lancer.</p>
+        </div>
+      </div>
+    </div>
+
+    <section class="tui-menu" aria-label="Menu des commandes préparées">
+      <div class="tui-head">
+        <span class="tui-head-title">$ sélectionner une commande</span>
+        <span class="tui-head-keys">↑↓ naviguer · Entrée ↵ lancer · <span id="tui-pos">1/10</span></span>
+      </div>
+      <ul class="tui-list" id="tui-list" aria-label="Questions préparées">
+          <li><button type="button" class="tui-item" id="cmd-opt-0" data-index="0" data-key="1" data-cmd="whoami" aria-current="true">
+            <span class="tui-arrow" aria-hidden="true">❯</span>
+            <span class="tui-num">[1]</span>
+            <span class="tui-text">
+              <span class="tui-cmd">whoami</span>
+              <span class="tui-q">Qui es-tu et quel est ton parcours ?</span>
+            </span>
+            <span class="tui-enter" aria-hidden="true">Entrée ↵</span>
+          </button></li>
+          <li><button type="button" class="tui-item" id="cmd-opt-1" data-index="1" data-key="2" data-cmd="cat /etc/tarifs.conf" aria-current="false">
+            <span class="tui-arrow" aria-hidden="true">❯</span>
+            <span class="tui-num">[2]</span>
+            <span class="tui-text">
+              <span class="tui-cmd">cat /etc/tarifs.conf</span>
+              <span class="tui-q">Quels sont tes services et tes tarifs ?</span>
+            </span>
+            <span class="tui-enter" aria-hidden="true">Entrée ↵</span>
+          </button></li>
+          <li><button type="button" class="tui-item" id="cmd-opt-2" data-index="2" data-key="3" data-cmd="./comment-ca-marche.sh" aria-current="false">
+            <span class="tui-arrow" aria-hidden="true">❯</span>
+            <span class="tui-num">[3]</span>
+            <span class="tui-text">
+              <span class="tui-cmd">./comment-ca-marche.sh</span>
+              <span class="tui-q">Comment se déroule une intervention ?</span>
+            </span>
+            <span class="tui-enter" aria-hidden="true">Entrée ↵</span>
+          </button></li>
+          <li><button type="button" class="tui-item" id="cmd-opt-3" data-index="3" data-key="4" data-cmd="ls -la ~/competences/" aria-current="false">
+            <span class="tui-arrow" aria-hidden="true">❯</span>
+            <span class="tui-num">[4]</span>
+            <span class="tui-text">
+              <span class="tui-cmd">ls -la ~/competences/</span>
+              <span class="tui-q">Quelles sont tes compétences techniques ?</span>
+            </span>
+            <span class="tui-enter" aria-hidden="true">Entrée ↵</span>
+          </button></li>
+          <li><button type="button" class="tui-item" id="cmd-opt-4" data-index="4" data-key="5" data-cmd="cat ~/horaires.txt" aria-current="false">
+            <span class="tui-arrow" aria-hidden="true">❯</span>
+            <span class="tui-num">[5]</span>
+            <span class="tui-text">
+              <span class="tui-cmd">cat ~/horaires.txt</span>
+              <span class="tui-q">Quand et où interviens-tu ?</span>
+            </span>
+            <span class="tui-enter" aria-hidden="true">Entrée ↵</span>
+          </button></li>
+          <li><button type="button" class="tui-item" id="cmd-opt-5" data-index="5" data-key="6" data-cmd="grep -i limites /etc/atelier.cfg" aria-current="false">
+            <span class="tui-arrow" aria-hidden="true">❯</span>
+            <span class="tui-num">[6]</span>
+            <span class="tui-text">
+              <span class="tui-cmd">grep -i limites /etc/atelier.cfg</span>
+              <span class="tui-q">Qu’est-ce que tu ne fais pas ?</span>
+            </span>
+            <span class="tui-enter" aria-hidden="true">Entrée ↵</span>
+          </button></li>
+          <li><button type="button" class="tui-item" id="cmd-opt-6" data-index="6" data-key="7" data-cmd="check-privacy --cnil --anssi" aria-current="false">
+            <span class="tui-arrow" aria-hidden="true">❯</span>
+            <span class="tui-num">[7]</span>
+            <span class="tui-text">
+              <span class="tui-cmd">check-privacy --cnil --anssi</span>
+              <span class="tui-q">Mes données et mots de passe restent-ils privés ?</span>
+            </span>
+            <span class="tui-enter" aria-hidden="true">Entrée ↵</span>
+          </button></li>
+          <li><button type="button" class="tui-item" id="cmd-opt-7" data-index="7" data-key="8" data-cmd="ping -c 3 contact@carnetpaul.fr" aria-current="false">
+            <span class="tui-arrow" aria-hidden="true">❯</span>
+            <span class="tui-num">[8]</span>
+            <span class="tui-text">
+              <span class="tui-cmd">ping -c 3 contact@carnetpaul.fr</span>
+              <span class="tui-q">Comment te contacter rapidement ?</span>
+            </span>
+            <span class="tui-enter" aria-hidden="true">Entrée ↵</span>
+          </button></li>
+          <li><button type="button" class="tui-item" id="cmd-opt-8" data-index="8" data-key="9" data-cmd="sudo rm -rf /" aria-current="false">
+            <span class="tui-arrow" aria-hidden="true">❯</span>
+            <span class="tui-num">[9]</span>
+            <span class="tui-text">
+              <span class="tui-cmd">sudo rm -rf /</span>
+              <span class="tui-q">Tenter une commande interdite (easter egg)</span>
+            </span>
+            <span class="tui-enter" aria-hidden="true">Entrée ↵</span>
+          </button></li>
+          <li><button type="button" class="tui-item" id="cmd-opt-9" data-index="9" data-key="0" data-cmd="help" aria-current="false">
+            <span class="tui-arrow" aria-hidden="true">❯</span>
+            <span class="tui-num">[0]</span>
+            <span class="tui-text">
+              <span class="tui-cmd">help</span>
+              <span class="tui-q">Afficher les raccourcis clavier du terminal</span>
+            </span>
+            <span class="tui-enter" aria-hidden="true">Entrée ↵</span>
+          </button></li>
+      </ul>
+    </section>
+
+    <div class="tty-prompt" aria-label="Invite de commande en lecture seule">
+      <span class="prompt-live">
+        <span class="prompt-user">paul@esna-cyber</span><span class="prompt-path">:~/atelier$</span>
+        <span class="prompt-cmd" id="live-cmd">whoami</span>
+        <span class="cursor-block" id="cursor-block" aria-hidden="true"></span>
+      </span>
+      <span class="prompt-hint">Appuyez sur Entrée ↵ · clavier libre désactivé</span>
+    </div>
+  </main>
+
+  <footer class="tty-footer">
+    <div class="tty-stats">
+      <span>MODE: <strong>LECTURE SEULE</strong></span>
+      <span>CMD: <strong id="cmd-count">0</strong></span>
+      <span>HÔTE: <strong>OVH-FR</strong></span>
+    </div>
+    <nav class="tty-nav" aria-label="Navigation du site">
+      <a href="index.html">Accueil</a>
+      <a href="mentions-legales.html">Mentions légales</a>
+      <a href="confidentialite.html">Confidentialité</a>
+    </nav>
+  </footer>
+</div>
+
+<script>
+(function () {
+  var app = document.getElementById('tty-app');
+  var logEl = document.getElementById('term-log');
+  var listEl = document.getElementById('tui-list');
+  var items = Array.prototype.slice.call(document.querySelectorAll('.tui-item'));
+  var liveCmdEl = document.getElementById('live-cmd');
+  var cursorEl = document.getElementById('cursor-block');
+  var countEl = document.getElementById('cmd-count');
+  var posEl = document.getElementById('tui-pos');
+  var clearBtn = document.getElementById('clear-term');
+  var reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  var selectedIdx = 0;
+  var runCount = 0;
+  var activeTimer = null;
+
+  var RESPONSES = {
+    'whoami': [
+      { cls: 'out-ok out-mono', text: '[IDENTITÉ] Paul Carnet — Apprenti ingénieur en cybersécurité (ESNA Bretagne)' },
+      { cls: 'out-line', text: 'J’aide les particuliers, les familles et les petites associations sur leurs appareils du quotidien.' },
+      { cls: 'out-line', text: 'Objectif : réparer proprement, sécuriser durablement, et expliquer simplement sans jargon.' },
+      { cls: 'out-muted', text: 'Zone : Normandie (à domicile) ou à distance partout en France.' }
+    ],
+    'cat /etc/tarifs.conf': [
+      { cls: 'out-accent out-mono', text: '# Tarifs indicatifs — devis gratuit avant toute intervention' },
+      { grid: [
+        ['Dépannage PC et Mac (lenteurs, virus, blocages)', 'dès 25 €'],
+        ['Installation et configuration (PC, imprimante, mails)', 'dès 50 €'],
+        ['Sécurité au quotidien (mots de passe, 2FA, phishing)', 'dès 50 €'],
+        ['Sauvegarde automatique et récupération de fichiers', 'dès 100 €'],
+        ['Wi-Fi, box et remise en ordre du réseau', 'dès 100 €'],
+        ['Prise en main et cours personnalisés', 'dès 150 €']
+      ] },
+      { cls: 'out-ok', text: 'Rien n’est engagé ni facturé sans votre accord préalable.' }
+    ],
+    './comment-ca-marche.sh': [
+      { cls: 'out-accent out-mono', text: 'Exécution de la méthode en 3 étapes…' },
+      { cls: 'out-line', text: '[1/3] Vous décrivez le souci par e-mail (appareil, symptôme, depuis quand). Réponse sous 48 h.' },
+      { cls: 'out-line', text: '[2/3] Diagnostic clair et devis annoncé à l’avance : zéro mauvaise surprise.' },
+      { cls: 'out-line', text: '[3/3] Intervention à domicile ou à distance, puis explication pas à pas pour savoir le refaire.' },
+      { cls: 'out-ok out-mono', text: '[OK] Code de sortie 0 — problème réglé et compris.' }
+    ],
+    'ls -la ~/competences/': [
+      { cls: 'out-accent out-mono', text: 'total 3 domaines — permissions rwx vérifiées' },
+      { cls: 'out-line out-mono', text: 'drwxr-xr-x  systemes/   Windows · macOS · Linux (diagnostic, lenteurs, mises à jour)' },
+      { cls: 'out-line out-mono', text: 'drwxr-xr-x  reseaux/    Box opérateur · Wi-Fi · TCP/IP · imprimantes réseau' },
+      { cls: 'out-line out-mono', text: 'drwxr-xr-x  securite/   Mots de passe · 2FA · anti-phishing · sauvegardes' },
+      { cls: 'out-ok', text: 'Formation continue sur cas réels en cybersécurité à l’ESNA Bretagne.' }
+    ],
+    'cat ~/horaires.txt': [
+      { cls: 'out-ok out-mono', text: '[DISPONIBILITÉ] Soirs et week-ends' },
+      { cls: 'out-line', text: 'Réponse par e-mail sous 48 h avec un premier avis honnête.' },
+      { cls: 'out-line', text: 'À domicile en Normandie, ou en télémaintenance partout en France.' }
+    ],
+    'grep -i limites /etc/atelier.cfg': [
+      { cls: 'out-accent out-mono', text: 'HORS_PERIMETRE="carte mère, micro-soudure, écrans collés"' },
+      { cls: 'out-line', text: 'Pour les pannes matérielles lourdes, je vous oriente honnêtement vers un réparateur spécialisé.' },
+      { cls: 'out-line', text: 'Si un souci ne peut pas être résolu : je vous le dis franchement. Seul le temps de diagnostic convenu ensemble peut être facturé.' }
+    ],
+    'check-privacy --cnil --anssi': [
+      { cls: 'out-ok out-mono', text: '[OK] Fichiers : consultation minimale, 0 copie conservée après l’intervention.' },
+      { cls: 'out-ok out-mono', text: '[OK] Mots de passe : jamais notés ni stockés ; vous les saisissez vous-même.' },
+      { cls: 'out-ok out-mono', text: '[OK] Télémaintenance : outil chiffré que vous lancez et fermez à tout instant.' },
+      { cls: 'out-ok out-mono', text: '[OK] Ce site : hébergé en France (OVHcloud), 0 cookie publicitaire, 0 traceur.' },
+      { link: { href: 'confidentialite.html', label: 'Ouvrir la politique complète RGPD / CNIL →' } }
+    ],
+    'ping -c 3 contact@carnetpaul.fr': [
+      { cls: 'out-muted out-mono', text: 'PING contact@carnetpaul.fr (OVHcloud-FR): 56 data bytes' },
+      { cls: 'out-line out-mono', text: '64 bytes: seq=1 statut=disponible reponse="sous 48 h"' },
+      { cls: 'out-line out-mono', text: '64 bytes: seq=2 zone="Normandie ou distance"' },
+      { cls: 'out-ok out-mono', text: '--- 3 paquets transmis, 0 % de perte — boîte ouverte ! ---' },
+      { link: { href: 'mailto:contact@carnetpaul.fr?subject=Demande%20d%E2%80%99aide', label: 'Écrire à contact@carnetpaul.fr →' } },
+      { link: { href: 'https://www.linkedin.com/in/paul-carnet/', label: 'Profil LinkedIn (nouvel onglet) →', external: true } }
+    ],
+    'sudo rm -rf /': [
+      { cls: 'out-warn out-mono', text: '[ACCÈS REFUSÉ] paul-sandbox : cet utilisateur n’est pas dans le fichier sudoers.' },
+      { cls: 'out-line', text: 'Bien essayé ! Ce terminal est un faux webshell 100 % côté navigateur et en lecture seule.' },
+      { cls: 'out-ok out-mono', text: '[ANSSI] Surface d’attaque = 0 : aucun serveur distant n’exécute vos commandes.' }
+    ],
+    'help': [
+      { cls: 'out-accent out-mono', text: 'RACCOURCIS CLAVIER — ESNA-TERM (lecture seule)' },
+      { cls: 'out-line', text: '• Flèches ↑ / ↓ (ou J / K) : déplacer le curseur dans la liste des questions.' },
+      { cls: 'out-line', text: '• Entrée (ou clic / toucher) : exécuter la commande sélectionnée.' },
+      { cls: 'out-line', text: '• Touches 1 à 9 et 0 : lancer directement la commande numérotée.' },
+      { cls: 'out-line', text: '• C ou Ctrl+L : effacer l’historique de l’écran.' }
+    ]
+  };
+
+  function pulseCursor() {
+    if (!cursorEl || reduce) return;
+    cursorEl.style.animation = 'none';
+    void cursorEl.offsetWidth;
+    cursorEl.style.animation = '';
+  }
+
+  function selectIndex(idx, scrollItem) {
+    if (!items.length) return;
+    selectedIdx = (idx + items.length) % items.length;
+    items.forEach(function (el, i) {
+      el.setAttribute('aria-current', String(i === selectedIdx));
+    });
+    if (posEl) posEl.textContent = (selectedIdx + 1) + '/' + items.length;
+    if (!activeTimer && liveCmdEl) {
+      liveCmdEl.textContent = items[selectedIdx].getAttribute('data-cmd');
+    }
+    if (scrollItem) {
+      items[selectedIdx].scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  function buildLineEl(item) {
+    if (item.grid) {
+      var box = document.createElement('div');
+      box.className = 'out-grid';
+      item.grid.forEach(function (pair) {
+        var name = document.createElement('span');
+        name.textContent = pair[0];
+        var price = document.createElement('span');
+        price.className = 'out-price';
+        price.textContent = pair[1];
+        box.appendChild(name);
+        box.appendChild(price);
+      });
+      return box;
+    }
+    if (item.link) {
+      var p = document.createElement('p');
+      p.className = 'out-line';
+      var a = document.createElement('a');
+      a.className = 'out-link';
+      a.href = item.link.href;
+      a.textContent = item.link.label;
+      if (item.link.external) {
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+      }
+      p.appendChild(a);
+      return p;
+    }
+    var line = document.createElement('p');
+    line.className = 'out-line' + (item.cls ? ' ' + item.cls : '');
+    line.textContent = item.text;
+    return line;
+  }
+
+  function appendOutput(cmd) {
+    var entry = document.createElement('div');
+    entry.className = 'entry';
+
+    var echo = document.createElement('div');
+    echo.className = 'cmd-echo';
+    echo.innerHTML = '<span class="prompt-user">paul@esna-cyber</span><span class="prompt-path">:~/atelier$</span>';
+    var cmdSpan = document.createElement('span');
+    cmdSpan.className = 'prompt-cmd';
+    cmdSpan.textContent = cmd;
+    echo.appendChild(cmdSpan);
+    entry.appendChild(echo);
+
+    var out = document.createElement('div');
+    out.className = 'cmd-out';
+    var lines = RESPONSES[cmd] || [{ cls: 'out-muted', text: 'Commande inconnue.' }];
+    lines.forEach(function (item) { out.appendChild(buildLineEl(item)); });
+    entry.appendChild(out);
+
+    logEl.appendChild(entry);
+    logEl.scrollTop = logEl.scrollHeight;
+
+    runCount += 1;
+    if (countEl) countEl.textContent = String(runCount);
+    if (liveCmdEl && items[selectedIdx]) {
+      liveCmdEl.textContent = items[selectedIdx].getAttribute('data-cmd');
+    }
+    pulseCursor();
+  }
+
+  function executeSelected() {
+    var target = items[selectedIdx];
+    if (!target) return;
+    var cmd = target.getAttribute('data-cmd');
+    if (activeTimer) {
+      clearInterval(activeTimer);
+      activeTimer = null;
+    }
+    if (reduce) {
+      appendOutput(cmd);
+      return;
+    }
+    var pos = 0;
+    if (liveCmdEl) liveCmdEl.textContent = '';
+    activeTimer = setInterval(function () {
+      pos += 1;
+      if (liveCmdEl) liveCmdEl.textContent = cmd.slice(0, pos);
+      if (pos >= cmd.length) {
+        clearInterval(activeTimer);
+        activeTimer = null;
+        setTimeout(function () { appendOutput(cmd); }, 70);
+      }
+    }, 14);
+  }
+
+  function clearTerminal() {
+    if (activeTimer) {
+      clearInterval(activeTimer);
+      activeTimer = null;
+    }
+    logEl.querySelectorAll('.entry').forEach(function (n) { n.remove(); });
+    runCount = 0;
+    if (countEl) countEl.textContent = '0';
+    if (liveCmdEl && items[selectedIdx]) {
+      liveCmdEl.textContent = items[selectedIdx].getAttribute('data-cmd');
+    }
+    pulseCursor();
+  }
+
+  items.forEach(function (el, idx) {
+    el.addEventListener('click', function () {
+      selectIndex(idx, false);
+      executeSelected();
+    });
+  });
+
+  if (clearBtn) clearBtn.addEventListener('click', clearTerminal);
+
+  document.querySelectorAll('[data-set-phosphor]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var mode = btn.getAttribute('data-set-phosphor');
+      if (app) app.setAttribute('data-phosphor', mode);
+      document.querySelectorAll('[data-set-phosphor]').forEach(function (b) {
+        b.setAttribute('aria-pressed', String(b === btn));
+      });
+    });
+  });
+
+  document.addEventListener('keydown', function (e) {
+    var active = document.activeElement;
+    var inChrome = active && (active.closest('.tty-topbar') || active.closest('.tty-footer') || active.classList.contains('out-link'));
+
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l') {
+      e.preventDefault();
+      clearTerminal();
+      return;
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+    if (e.key === 'ArrowDown' || (!inChrome && e.key.toLowerCase() === 'j')) {
+      e.preventDefault();
+      selectIndex(selectedIdx + 1, true);
+      return;
+    }
+    if (e.key === 'ArrowUp' || (!inChrome && e.key.toLowerCase() === 'k')) {
+      e.preventDefault();
+      selectIndex(selectedIdx - 1, true);
+      return;
+    }
+    if (e.key === 'Home' && !inChrome) {
+      e.preventDefault();
+      selectIndex(0, true);
+      return;
+    }
+    if (e.key === 'End' && !inChrome) {
+      e.preventDefault();
+      selectIndex(items.length - 1, true);
+      return;
+    }
+    if (e.key === 'Enter' && !inChrome) {
+      e.preventDefault();
+      executeSelected();
+      return;
+    }
+    if (!inChrome && e.key.toLowerCase() === 'c') {
+      e.preventDefault();
+      clearTerminal();
+      return;
+    }
+    if (!inChrome && /^[0-9]$/.test(e.key)) {
+      var matchIdx = items.findIndex(function (el) { return el.getAttribute('data-key') === e.key; });
+      if (matchIdx >= 0) {
+        e.preventDefault();
+        selectIndex(matchIdx, true);
+        executeSelected();
+      }
+    }
+  });
+
+  selectIndex(0, false);
+})();
+</script>
+</body>
+</html>

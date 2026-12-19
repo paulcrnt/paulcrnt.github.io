@@ -1,0 +1,17 @@
+# Fichiers locaux et sensibles
+env
+.DS_Store
+IMG_6558.png
+.htaccess
+
+# Documentation et fichiers internes (seul le CSS compilé est publié)
+AGENTS.md
+CLAUDE.md
+DESIGN.md
+PRODUCT.md
+opendesigner/*
+!opendesigner/build/
+opendesigner/build/*
+!opendesigner/build/css/
+opendesigner/build/css/*
+!opendesigner/build/css/tokens.css
